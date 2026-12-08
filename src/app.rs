@@ -87,12 +87,37 @@ impl Settings {
     }
 }
 
+/// 붙여넣은 주소를 요청 가능한 형태로 정리한다.
+/// 보이지 않는 문자·따옴표·공백을 지우고, iframe 코드를 붙여넣었으면 src만 뽑고,
+/// URI에 쓸 수 없는 문자(한글 등)는 퍼센트 인코딩한다.
 fn normalize_url(u: &str) -> String {
-    let u = u.trim();
-    match u.strip_prefix("webcal://") {
-        Some(rest) => format!("https://{rest}"),
-        None => u.to_string(),
+    let mut s = u.trim();
+    // `<iframe src="https://...">` 같은 코드를 통째로 붙여넣은 경우 주소 부분만 쓴다.
+    if let Some(i) = s.find("https://").or_else(|| s.find("http://")).or_else(|| s.find("webcal://")) {
+        s = &s[i..];
+        if let Some(end) = s.find(|c: char| matches!(c, '"' | '\'' | '<' | '>')) {
+            s = &s[..end];
+        }
     }
+    let s = match s.strip_prefix("webcal://") {
+        Some(rest) => format!("https://{rest}"),
+        None => s.to_string(),
+    };
+    let mut out = String::with_capacity(s.len());
+    for c in s.chars() {
+        if c.is_whitespace() || c.is_control() || matches!(c, '\u{200B}'..='\u{200D}' | '\u{FEFF}' | '\u{2060}') {
+            continue;
+        }
+        if c.is_ascii() && !matches!(c, '"' | '<' | '>' | '\\' | '^' | '`' | '{' | '|' | '}') {
+            out.push(c);
+        } else {
+            let mut buf = [0u8; 4];
+            for b in c.encode_utf8(&mut buf).bytes() {
+                out.push_str(&format!("%{b:02X}"));
+            }
+        }
+    }
+    out
 }
 
 /// 여러 줄 텍스트의 주소들을 목록에 추가한다(중복은 건너뛰고, 아직 안 쓴 색을 배정).
@@ -879,7 +904,10 @@ impl eframe::App for WidgetApp {
             if let Some(h) = self.hwnd {
                 h.send_to_bottom();
             }
-            desktop::trim_memory();
+            // 실험용: GCAL_EXP_NO_TRIM이 있으면 메모리 반납을 하지 않는다.
+            if std::env::var_os("GCAL_EXP_NO_TRIM").is_none() {
+                desktop::trim_memory();
+            }
         }
     }
 
@@ -1038,6 +1066,11 @@ fn fetch_ics(url: &str) -> Result<String, String> {
 /// Windows 글꼴 파일을 메모리 매핑한다. 파일 전체를 읽지 않고
 /// 실제로 그리는 글자 부분만 메모리에 올라오며, 다른 프로그램과 공유된다.
 fn map_font(file: &str) -> Option<&'static [u8]> {
+    // 실험용: GCAL_EXP_READ_FONTS가 있으면 예전처럼 파일 전체를 힙으로 읽는다.
+    if std::env::var_os("GCAL_EXP_READ_FONTS").is_some() {
+        let bytes = std::fs::read(format!(r"C:\Windows\Fonts\{file}")).ok()?;
+        return Some(Box::leak(bytes.into_boxed_slice()));
+    }
     let f = std::fs::File::open(format!(r"C:\Windows\Fonts\{file}")).ok()?;
     let map = unsafe { memmap2::Mmap::map(&f) }.ok()?;
     let map: &'static memmap2::Mmap = Box::leak(Box::new(map));
