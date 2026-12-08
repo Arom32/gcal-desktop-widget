@@ -1,0 +1,38 @@
+[package]
+name = "gcal-desktop-widget"
+version = "0.1.0"
+edition = "2024"
+description = "A lightweight Windows desktop widget that pins your Google Calendar to the wallpaper."
+license = "MIT"
+repository = "https://github.com/Arom32/gcal-desktop-widget"
+
+# 실행 파일 이름은 그대로(시작 프로그램 등록 경로가 바뀌지 않도록)
+[[bin]]
+name = "gcal-widget"
+path = "src/main.rs"
+
+[dependencies]
+chrono = "0.4.45"
+chrono-tz = "0.10.4"
+# glow(OpenGL) 렌더러: wgpu보다 실행 파일·메모리가 작음.
+# default_fonts는 끔: 글꼴은 Windows에 있는 맑은 고딕을 메모리 매핑해서 씀.
+eframe = { version = "0.38.0", default-features = false, features = ["glow", "persistence", "links", "clipboard"] }
+# '붙여넣기' 버튼용(eframe clipboard 기능과 같은 크레이트)
+arboard = { version = "3.7", default-features = false }
+memmap2 = "0.9"
+raw-window-handle = "0.6"
+rrule = "0.14.0"
+serde = { version = "1", features = ["derive"] }
+# Windows 내장 TLS(SChannel) 사용: rustls/aws-lc 빌드가 필요 없음
+ureq = { version = "3.6.0", default-features = false, features = ["native-tls", "gzip"] }
+windows-sys = { version = "0.61", features = [
+    "Win32_Foundation",
+    "Win32_UI_WindowsAndMessaging",
+    "Win32_System_Threading",
+] }
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+strip = true
